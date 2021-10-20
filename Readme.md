@@ -17,7 +17,8 @@
       -u, --update      update remote mad-pages
       -v, --version     output cpm version
       -h, --help        output this help information
-      -l, --list      list mad-pages
+      -l, --list        list mad-pages
+      -e, --edit        edit mad-page
 
   Get markdown rules for mad pages with `mad markdown`. Escape asterisks `*`, underscores `_` and tags `<tag>`
   with a backslash `\`.

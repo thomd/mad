@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION="0.4.1"
+VERSION="0.5.0"
 REMOTE=https://github.com/thomd/mad-pages.git
 REMOTE_MAD=https://github.com/thomd/mad.git
 CONFIG=$(dirname $0)/../etc/mad.conf
@@ -27,6 +27,49 @@ list_pages() {
       | perl -pe 's|^(.*)\.md$|    \1|;'
   done
   echo
+}
+
+#
+# Edit <page> with lookup via MAD_PATH.
+#
+
+edit() {
+  IFS=":"
+  local page=$1
+  local paths=".:$MAD_PATH:$(dirname $0)/../share/mad:/usr/share/mad"
+
+  echo
+
+  for path in $paths; do
+    local file=$path/$page
+    local ext=$path/$page.md
+    [[ -f "$file" ]] && edit_file $file
+    [[ -f "$ext" ]]  && edit_file $ext
+  done
+
+  echo "  Failed to locate '$page'"
+  echo
+  echo "    MAD_PATH=\"$paths\""
+  echo
+  exit 1
+}
+
+#
+# Edit <file>
+#
+
+edit_file() {
+  local dir=$(dirname $1)
+  local file=$(basename $1)
+  (
+    cd $dir
+    vim $file +"setlocal nospell"
+    if [[ $(git status --porcelain $file) ]]; then
+      git add $file
+      git commit -m "${file%.md}"
+    fi
+  )
+  exit
 }
 
 #
@@ -159,6 +202,10 @@ case $1 in
     ;;
   -U|--update-self|update-self)
     install_mad
+    ;;
+  -e|--edit|edit)
+    shift
+    edit $1
     ;;
   -l|--list|ls|list)
     list_pages
