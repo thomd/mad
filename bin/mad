@@ -5,7 +5,6 @@ REMOTE=https://github.com/thomd/mad-pages.git
 REMOTE_MAD=https://github.com/thomd/mad.git
 CONFIG=$(dirname $0)/../etc/mad.conf
 MAD_CONFIG=${MAD_CONFIG:-$CONFIG}
-
 #
 # List all <pages>
 #
@@ -121,6 +120,7 @@ display_file() {
   local heading1=$(get heading1)
   local heading2=$(get heading2)
   local code=$(get code)
+  local backtick=$(get backtick)
   local strong=$(get strong)
   local em=$(get em)
   local comment=$(get comment)
@@ -128,13 +128,13 @@ display_file() {
   < "$1" perl -pe "
       s|^# (.+)|\e[$heading1\1\e[0m|g; \
       s|^##+ (.+)|\e[$heading2\1\e[0m|g; \
-      s|(?<!\\\)(\`)(.+?)\1|\e[$code\2\e[0m|g; \
       s|\*\*(.+?)\*\*|\e[$strong\1\e[0m|g; \
       s|__(.+?)__|\e[$strong\1\e[0m|g; \
       s|(?<!\\\)(\*)(.+?)\1|\e[$em\2\e[0m|g; \
       s|(?<!\\\)(\_)(.+?)\1|\e[$em\2\e[0m|g; \
       s|    ([^#]+)|    \e[$code\1\e[0m|g; \
       s|    ([^#]+)(# .*)|    \e[$code\1\e[$comment \2\e[0m|g; \
+      s|(?<!\\\)(\`)(.+?)\1|\e[$backtick\2\e[0m|g; \
       s|(?<!\\\)<(.+?)>||g; \
       s!\\\(\*|\_|\`|\<)!\1!g;
       s|^|  |;" \
