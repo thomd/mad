@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 
-VERSION="0.5.0"
-REMOTE=https://github.com/thomd/mad-pages.git
-REMOTE_MAD=https://github.com/thomd/mad.git
+VERSION="0.6.0"
 CONFIG=$(dirname $0)/../etc/mad.conf
 MAD_CONFIG=${MAD_CONFIG:-$CONFIG}
 #
@@ -11,7 +9,7 @@ MAD_CONFIG=${MAD_CONFIG:-$CONFIG}
 
 list_pages() {
   IFS=":"
-  local paths="$MAD_PATH:/usr/local/share/mad:/usr/share/mad"
+  local paths="$MAD_PATH"
 
   echo
   printf "  \033[1mmad pages:\033[0m\n"
@@ -35,7 +33,7 @@ list_pages() {
 edit() {
   IFS=":"
   local page=$1
-  local paths=".:$MAD_PATH:$(dirname $0)/../share/mad:/usr/share/mad"
+  local paths=".:$MAD_PATH"
 
   echo
 
@@ -78,7 +76,7 @@ edit_file() {
 display() {
   IFS=":"
   local page=$1
-  local paths=".:$MAD_PATH:$(dirname $0)/../share/mad:/usr/share/mad"
+  local paths=".:$MAD_PATH"
 
   echo
 
@@ -142,66 +140,15 @@ display_file() {
   exit
 }
 
-#
-# Display the usage for mad(1).
-#
-
-display_mad_usage() {
-  display_file $(dirname $0)/../share/mad/mad.md
-  exit
-}
-
-#
-# Install remote manuals.
-#
-
-install_all_remote() {
-  local path=$MAD_PATH
-  echo
-  echo "  ... cloning repo"
-  cd /tmp && rm -fr mad-pages
-  git clone --depth 1 $REMOTE mad-pages
-  cd mad-pages
-  for page in *.md; do
-    echo "  ... installing $page"
-    cp -f $page $path/$page
-  done
-  echo "  ... complete"
-  echo
-}
-
-#
-# Install mad(1) again.
-#
-
-install_mad() {
-  echo
-  echo "  ... cloning repo"
-  cd /tmp && rm -fr mad
-  git clone --depth 1 $REMOTE_MAD mad
-  cd mad && make install
-  echo "  ... updated to $(mad --version)"
-  echo
-}
-
 # file required
 
-[[ -z "$1" ]] && display_mad_usage
+[[ -z "$1" ]] && echo "page needed" && exit 1
 
 # parse args
 
 case $1 in
   -v|--version)
     echo $VERSION
-    ;;
-  -h|--help|help)
-    display_mad_usage
-    ;;
-  -u|--update|update)
-    install_all_remote
-    ;;
-  -U|--update-self|update-self)
-    install_mad
     ;;
   -e|--edit|edit)
     shift
