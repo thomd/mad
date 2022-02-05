@@ -27,6 +27,27 @@ list_pages() {
 }
 
 #
+# New <page> within  MAD_PATH
+#
+
+new() {
+  IFS=":"
+  local page=$1
+  local path="$MAD_PATH"
+
+  echo
+
+  local file=$path/$page.md
+  if [[ ! -f "$file" ]]; then
+    touch "$file"
+    edit_file "$file"
+  fi
+
+  echo "  '$page' does already exist in '$path'"
+  exit 1
+}
+
+#
 # Edit <page> with lookup via MAD_PATH.
 #
 
@@ -66,7 +87,7 @@ edit_file() {
       git commit -m "${file%.md}"
     fi
   )
-  exit
+  exit 0
 }
 
 #
@@ -149,6 +170,10 @@ display_file() {
 case $1 in
   -v|--version)
     echo $VERSION
+    ;;
+  -n|--new|new)
+    shift
+    new $1
     ;;
   -e|--edit|edit)
     shift
