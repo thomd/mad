@@ -29,6 +29,17 @@ Uninstall both `mad(1)` and the associated mad page.
 
   Use the __MAD_PATH__ environment variable to control where `mad(1)` will look for a manual page.
 
+## Synchronizing page repositories
+
+Keep a clone of the page repository on each host and point `MAD_PATH` at it:
+
+    export MAD_PATH="$HOME/src/mad-pages"
+
+`mad edit` commits changes locally. Run `mad sync` to fetch changes from the
+upstream repository and fast-forward the local clone. If the histories have
+diverged, `mad sync` stops so the conflict can be resolved with Git. When the
+local clone has commits to publish, `mad sync` asks before pushing them.
+
 ## Configuration
 
 By default `mad(1)` installs and sources `/usr/local/etc/mad.conf` for its formatting. You may edit this file directly, or if you're scared of overwriting it when updating `mad(1)` you can copy this file to something like `~/mad.conf` and `export MAD_CONFIG=~/mad.conf`.
