@@ -10,48 +10,99 @@
 #     mad edit <page>                     # edit page
 #     mad ls                              # list pages
 #
+# OPTIONS
+#
+#     -h, --help                          # show this help
+#     -v, --version                       # show the version
+#
 
+set -euo pipefail
 
-VERSION="0.6.0"
-CONFIG=$(dirname $0)/../etc/mad.conf
-MAD_CONFIG=${MAD_CONFIG:-$CONFIG}
+readonly VERSION="0.6.0"
+readonly SCRIPT_PATH="${BASH_SOURCE[0]}"
+readonly SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
+readonly DEFAULT_CONFIG="$SCRIPT_DIR/../etc/mad.conf"
+MAD_CONFIG="${MAD_CONFIG:-$DEFAULT_CONFIG}"
+HELP_COLOR=""
+HELP_RESET=""
+HELP_CODE=""
+if [[ -t 1 && -n "${TERM:-}" ]] && command -v tput >/dev/null 2>&1; then
+  HELP_COLOR=$(tput setaf 0)
+  HELP_RESET=$(tput sgr 0)
+  HELP_CODE=$(tput sgr 0 1)
+fi
+readonly HELP_COLOR HELP_RESET HELP_CODE
+
+die() {
+  printf 'mad: error: %s\n' "$*" >&2
+  return 1
+}
+
+show_help() {
+  awk '/^[^ #]/{c=1} c == 0 {print}' "$SCRIPT_PATH" |
+    sed -n '/^#/p' |
+    sed 1d |
+    sed 's/^#/ /g' |
+    perl -pe "s/ #(.*)$/$HELP_COLOR\1$HELP_RESET/" |
+    perl -pe "s/(USAGE|OPTIONS)/$HELP_COLOR\1$HELP_RESET/" |
+    perl -pe "s/\`(.+)\`/$HELP_CODE\1$HELP_RESET/"
+}
+
+require_page() {
+  if [[ $# -ne 1 || -z "$1" ]]; then
+    printf 'mad: error: expected one page name\n' >&2
+    show_help >&2
+    return 2
+  fi
+}
+
 #
 # List all <pages>
 #
 
 list_pages() {
-  IFS=":"
-  local paths="$MAD_PATH"
-  echo
-  for path in $paths; do
-    test ! -z $path && test -d $path && find $path -maxdepth 1 -type f -name '*.md' \
-    | grep -iv 'readme*' \
-    | grep '.md$' \
-    | perl -pe "s|${path}/(.+)\.md|  \1|g" \
-    | sort
+  local path
+  local page
+  local -a paths=()
+  local -a pages=()
+  local IFS=:
+
+  read -r -a paths <<< "${MAD_PATH:-}"
+  printf '\n'
+  for path in "${paths[@]}"; do
+    [[ -n "$path" && -d "$path" ]] || continue
+    while IFS= read -r page; do
+      page=${page##*/}
+      [[ "$page" =~ ^[Rr][Ee][Aa][Dd][Mm][Ee] ]] && continue
+      pages+=("  ${page%.md}")
+    done < <(find "$path" -maxdepth 1 -type f -name '*.md' -print)
   done
-  echo
+
+  if ((${#pages[@]} > 0)); then
+    printf '%s\n' "${pages[@]}" | sort
+  fi
+  printf '\n'
 }
 
 #
-# New <page> within  MAD_PATH
+# New <page> within MAD_PATH
 #
 
 new() {
-  IFS=":"
+  require_page "$@"
+
   local page=$1
-  local path="$MAD_PATH"
+  local path=${MAD_PATH:-.}
+  local file="$path/$page.md"
 
-  echo
-
-  local file=$path/$page.md
-  if [[ ! -f "$file" ]]; then
-    touch "$file"
-    edit_file "$file"
+  printf '\n'
+  if [[ -e "$file" ]]; then
+    printf "  '%s' does already exist in '%s'\n" "$page" "$path" >&2
+    return 1
   fi
 
-  echo "  '$page' does already exist in '$path'"
-  exit 1
+  touch "$file"
+  edit_file "$file"
 }
 
 #
@@ -59,24 +110,27 @@ new() {
 #
 
 edit() {
-  IFS=":"
+  require_page "$@"
+
   local page=$1
-  local paths=".:$MAD_PATH"
+  local path
+  local file
+  local -a paths=()
+  local IFS=:
 
-  echo
-
-  for path in $paths; do
-    local file=$path/$page
-    local ext=$path/$page.md
-    [[ -f "$file" ]] && edit_file $file
-    [[ -f "$ext" ]]  && edit_file $ext
+  read -r -a paths <<< ".:${MAD_PATH:-}"
+  printf '\n'
+  for path in "${paths[@]}"; do
+    [[ -n "$path" ]] || continue
+    file="$path/$page"
+    [[ -f "$file" ]] && { edit_file "$file"; return; }
+    file="$path/$page.md"
+    [[ -f "$file" ]] && { edit_file "$file"; return; }
   done
 
-  echo "  Failed to locate '$page'"
-  echo
-  echo "    MAD_PATH=\"$paths\""
-  echo
-  exit 1
+  printf "  Failed to locate '%s'\n\n" "$page" >&2
+  printf '    MAD_PATH="%s"\n\n' "$(IFS=:; printf '%s' "${paths[*]}")" >&2
+  return 1
 }
 
 #
@@ -84,18 +138,20 @@ edit() {
 #
 
 edit_file() {
-  local dir=$(dirname $1)
-  local file=$(basename $1)
+  local dir
+  local file
   local editor=${EDITOR:-vim}
+
+  dir=$(dirname "$1")
+  file=$(basename "$1")
   (
-    cd $dir
-    "$editor" $file +"setlocal nospell"
-    if [[ $(git status --porcelain $file) ]]; then
-      git add $file
+    cd -- "$dir"
+    "$editor" "$file" '+setlocal nospell'
+    if [[ -n "$(git status --porcelain -- "$file")" ]]; then
+      git add -- "$file"
       git commit -m "${file%.md}"
     fi
   )
-  exit 0
 }
 
 #
@@ -103,24 +159,27 @@ edit_file() {
 #
 
 display() {
-  IFS=":"
+  require_page "$@"
+
   local page=$1
-  local paths=".:$MAD_PATH"
+  local path
+  local file
+  local -a paths=()
+  local IFS=:
 
-  echo
-
-  for path in $paths; do
-    local file=$path/$page
-    local ext=$path/$page.md
-    [[ -f "$file" ]] && display_file $file
-    [[ -f "$ext" ]]  && display_file $ext
+  read -r -a paths <<< ".:${MAD_PATH:-}"
+  printf '\n'
+  for path in "${paths[@]}"; do
+    [[ -n "$path" ]] || continue
+    file="$path/$page"
+    [[ -f "$file" ]] && { display_file "$file"; return; }
+    file="$path/$page.md"
+    [[ -f "$file" ]] && { display_file "$file"; return; }
   done
 
-  echo "  Failed to locate '$page'"
-  echo
-  echo "    MAD_PATH=\"$paths\""
-  echo
-  exit 1
+  printf "  Failed to locate '%s'\n\n" "$page" >&2
+  printf '    MAD_PATH="%s"\n\n' "$(IFS=:; printf '%s' "${paths[*]}")" >&2
+  return 1
 }
 
 #
@@ -128,7 +187,8 @@ display() {
 #
 
 get() {
-  grep "$1" "$MAD_CONFIG" | awk '{ print $2 }'
+  [[ -r "$MAD_CONFIG" ]] || die "configuration file is not readable: $MAD_CONFIG"
+  awk -v property="$1" '$1 == property ":" {print $2; exit}' "$MAD_CONFIG"
 }
 
 #
@@ -136,7 +196,7 @@ get() {
 #
 
 display_from_stdin() {
-  display_file <(cat)
+  display_file /dev/stdin
 }
 
 #
@@ -144,13 +204,21 @@ display_from_stdin() {
 #
 
 display_file() {
-  local heading1=$(get heading1)
-  local heading2=$(get heading2)
-  local code=$(get code)
-  local backtick=$(get backtick)
-  local strong=$(get strong)
-  local em=$(get em)
-  local comment=$(get comment)
+  local heading1
+  local heading2
+  local code
+  local backtick
+  local strong
+  local em
+  local comment
+
+  heading1=$(get heading1)
+  heading2=$(get heading2)
+  code=$(get code)
+  backtick=$(get backtick)
+  strong=$(get strong)
+  em=$(get em)
+  comment=$(get comment)
 
   < "$1" perl -pe "
       s|^# (.+)|\e[$heading1\1\e[0m|g; \
@@ -164,46 +232,48 @@ display_file() {
       s|(?<!\\\)(\`)(.+?)\1|\e[$backtick\2\e[0m|g; \
       s|(?<!\\\)<(.+?)>||g; \
       s!\\\(\*|\_|\`|\<)!\1!g;
-      s|^|  |;" \
-    | less -R
-  exit
+      s|^|  |;" |
+    less -R
 }
 
-# help
+main() {
+  if [[ $# -eq 0 ]]; then
+    show_help
+    return 2
+  fi
 
-display_help() {
-  awk '/^[^ #]/{c=1}c==0{print $0}' $0 | sed -n '/^#/p' | sed 1d | sed 's/^#/ /g' \
-    | perl -pe "s/ #(.*)$/$(tput setaf 0)\1$(tput sgr 0)/" \
-    | perl -pe "s/(USAGE|EXAMPLES)/$(tput setaf 0)\1$(tput sgr 0)/" \
-    | perl -pe "s/\`(.+)\`/$(tput sgr 0 1)\1$(tput sgr 0)/"
-  exit 1
+  case "$1" in
+    -v|--version)
+      [[ $# -eq 1 ]] || die "unexpected arguments after $1"
+      printf '%s\n' "$VERSION"
+      ;;
+    -n|--new|new)
+      shift
+      new "$@"
+      ;;
+    -e|--edit|edit)
+      shift
+      edit "$@"
+      ;;
+    -l|--list|ls|list)
+      [[ $# -eq 1 ]] || die "unexpected arguments after $1"
+      list_pages
+      ;;
+    -)
+      [[ $# -eq 1 ]] || die "unexpected arguments after -"
+      display_from_stdin
+      ;;
+    -h|--help)
+      [[ $# -eq 1 ]] || die "unexpected arguments after $1"
+      show_help
+      ;;
+    -*)
+      die "unknown option: $1"
+      ;;
+    *)
+      display "$@"
+      ;;
+  esac
 }
-[[ -z "$1" ]] && display_help
 
-# parse args
-
-case $1 in
-  -v|--version)
-    echo $VERSION
-    ;;
-  -n|--new|new)
-    shift
-    new $1
-    ;;
-  -e|--edit|edit)
-    shift
-    edit $1
-    ;;
-  -l|--list|ls|list)
-    list_pages
-    ;;
-  -)
-    display_from_stdin
-    ;;
-  -h|--help)
-    display_help
-    ;;
-  *)
-    display $1
-    ;;
-esac
+main "$@"
