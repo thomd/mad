@@ -86,9 +86,10 @@ edit() {
 edit_file() {
   local dir=$(dirname $1)
   local file=$(basename $1)
+  local editor=${EDITOR:-vim}
   (
     cd $dir
-    vim $file +"setlocal nospell"
+    "$editor" $file +"setlocal nospell"
     if [[ $(git status --porcelain $file) ]]; then
       git add $file
       git commit -m "${file%.md}"
