@@ -40,6 +40,9 @@ upstream repository and fast-forward the local clone. If the histories have
 diverged, `mad sync` stops so the conflict can be resolved with Git. When the
 local clone has commits to publish, `mad sync` asks before pushing them.
 
+Delete a page with `mad rm <page>`. Deletion is confirmed and committed
+locally; use `mad rm --force <page>` to skip the confirmation.
+
 ## Configuration
 
 By default `mad(1)` installs and sources `/usr/local/etc/mad.conf` for its formatting. You may edit this file directly, or if you're scared of overwriting it when updating `mad(1)` you can copy this file to something like `~/mad.conf` and `export MAD_CONFIG=~/mad.conf`.

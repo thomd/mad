@@ -8,12 +8,16 @@
 #     mad <page>                          # print mad page
 #     mad new <page>                      # create new page
 #     mad edit <page>                     # edit page
+#     mad rm <page>                       # delete page
 #     mad ls                              # list pages
+#     mad sync                            # synchronize page repositories
 #
 # OPTIONS
 #
 #     -h, --help                          # show this help
 #     -v, --version                       # show the version
+#     -f, --force                         # skip confirmation for destructive commands
+#     -s, --sync                           # synchronize page repositories
 #
 
 set -euo pipefail
@@ -54,6 +58,161 @@ require_page() {
     show_help >&2
     return 2
   fi
+}
+
+sync_error() {
+  printf 'mad: sync: %s\n' "$*" >&2
+}
+
+git_repo_root() {
+  local path=$1
+  local root
+
+  root=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || return 1
+  (cd "$root" && pwd -P)
+}
+
+confirm_push() {
+  local repository=$1
+  local upstream=$2
+  local answer
+
+  printf "Push local commits from '%s' to '%s'? [y/N] " "$repository" "$upstream" >&2
+  if ! read -r answer; then
+    printf '\n' >&2
+    return 1
+  fi
+
+  case "$answer" in
+    y|Y|yes|YES|Yes)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+confirm_delete() {
+  local file=$1
+  local answer
+
+  printf "Delete '%s'? [y/N] " "$file" >&2
+  if ! read -r answer; then
+    printf '\n' >&2
+    return 1
+  fi
+
+  case "$answer" in
+    y|Y|yes|YES|Yes)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+sync_repository() {
+  local repository=$1
+  local branch
+  local upstream
+  local counts
+  local ahead
+  local behind
+  local IFS=$' \t\n'
+
+  if [[ -n "$(git -C "$repository" status --porcelain)" ]]; then
+    sync_error "'$repository' has uncommitted changes; commit or stash them first"
+    return 1
+  fi
+
+  if ! branch=$(git -C "$repository" symbolic-ref --quiet --short HEAD); then
+    sync_error "'$repository' is in detached HEAD state"
+    return 1
+  fi
+
+  if ! upstream=$(git -C "$repository" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+    sync_error "'$repository' branch '$branch' has no upstream branch"
+    return 1
+  fi
+
+  printf "Syncing %s (%s)\n" "$repository" "$branch"
+  if ! git -C "$repository" fetch --prune; then
+    sync_error "failed to fetch '$repository'"
+    return 1
+  fi
+
+  if ! counts=$(git -C "$repository" rev-list --left-right --count "HEAD...$upstream"); then
+    sync_error "could not compare '$repository' with '$upstream'"
+    return 1
+  fi
+  read -r ahead behind <<< "$counts"
+
+  if ((ahead > 0 && behind > 0)); then
+    sync_error "'$repository' has diverged from '$upstream'; resolve it manually"
+    return 1
+  fi
+
+  if ((behind > 0)); then
+    if ! git -C "$repository" merge --ff-only "$upstream"; then
+      sync_error "failed to fast-forward '$repository'"
+      return 1
+    fi
+  fi
+
+  if ((ahead > 0)); then
+    if confirm_push "$repository" "$upstream"; then
+      if ! git -C "$repository" push; then
+        sync_error "failed to push '$repository'"
+        return 1
+      fi
+    else
+      printf "Skipped push for '%s'\n" "$repository"
+    fi
+  fi
+}
+
+sync_repositories() {
+  local path
+  local repository
+  local known
+  local failed=0
+  local -a paths=()
+  local -a repositories=()
+  local IFS=:
+
+  read -r -a paths <<< "${MAD_PATH:-}"
+  for path in "${paths[@]}"; do
+    if [[ -z "$path" ]]; then
+      continue
+    fi
+    if [[ ! -d "$path" ]]; then
+      sync_error "MAD_PATH entry is not a directory: $path"
+      failed=1
+      continue
+    fi
+    if ! repository=$(git_repo_root "$path"); then
+      sync_error "MAD_PATH entry is not in a Git repository: $path"
+      failed=1
+      continue
+    fi
+
+    for known in "${repositories[@]}"; do
+      [[ "$known" == "$repository" ]] && continue 2
+    done
+    repositories+=("$repository")
+  done
+
+  if ((${#repositories[@]} == 0)); then
+    sync_error "MAD_PATH does not contain any Git repositories"
+    return 1
+  fi
+
+  for repository in "${repositories[@]}"; do
+    sync_repository "$repository" || failed=1
+  done
+  return "$failed"
 }
 
 #
@@ -126,6 +285,59 @@ edit() {
     [[ -f "$file" ]] && { edit_file "$file"; return; }
     file="$path/$page.md"
     [[ -f "$file" ]] && { edit_file "$file"; return; }
+  done
+
+  printf "  Failed to locate '%s'\n\n" "$page" >&2
+  printf '    MAD_PATH="%s"\n\n' "$(IFS=:; printf '%s' "${paths[*]}")" >&2
+  return 1
+}
+
+#
+# Remove <page> with lookup via MAD_PATH.
+#
+
+remove_page() {
+  local force=0
+  local page
+  local path
+  local file
+  local dir
+  local basename
+  local -a paths=()
+  local IFS=:
+
+  if [[ $# -gt 0 ]]; then
+    case "$1" in
+      -f|--force)
+        force=1
+        shift
+        ;;
+    esac
+  fi
+  require_page "$@"
+  page=$1
+
+  read -r -a paths <<< ".:${MAD_PATH:-}"
+  for path in "${paths[@]}"; do
+    [[ -n "$path" ]] || continue
+    file="$path/$page"
+    [[ -f "$file" ]] || file="$path/$page.md"
+    [[ -f "$file" ]] || continue
+
+    if ((force == 0)) && ! confirm_delete "$file"; then
+      printf "Deletion cancelled for '%s'\n" "$file"
+      return 0
+    fi
+
+    dir=$(dirname "$file")
+    basename=$(basename "$file")
+    command rm "$file"
+    (
+      cd "$dir"
+      git add -- "$basename"
+      git commit -m "remove ${basename%.md}"
+    )
+    return 0
   done
 
   printf "  Failed to locate '%s'\n\n" "$page" >&2
@@ -255,9 +467,17 @@ main() {
       shift
       edit "$@"
       ;;
+    -r|--rm|rm)
+      shift
+      remove_page "$@"
+      ;;
     -l|--list|ls|list)
       [[ $# -eq 1 ]] || die "unexpected arguments after $1"
       list_pages
+      ;;
+    -s|--sync|sync)
+      [[ $# -eq 1 ]] || die "unexpected arguments after $1"
+      sync_repositories
       ;;
     -)
       [[ $# -eq 1 ]] || die "unexpected arguments after -"

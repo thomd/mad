@@ -13,6 +13,8 @@
 
       -U, --update-self  update mad(1) itself
       -u, --update       update remote mad-pages
+      -s, --sync         synchronize page repositories
+      -r, --rm           delete a mad page
       -v, --version      output mad version
       -h, --help         output this help information
       -l, --list         list mad-pages
@@ -37,6 +39,13 @@
   For example:
   
     MAD_PATH="/usr/share/mad:share/mad"
+
+  When a path is a Git working copy, use `mad sync` to fetch changes from
+  another host and optionally push local commits. Synchronization stops on
+  uncommitted changes or divergent histories.
+
+  Delete a page with `mad rm <page>`. The command asks for confirmation and
+  commits the deletion locally; use `mad rm --force <page>` to skip it.
 
   The following paths will always be searched:
   
